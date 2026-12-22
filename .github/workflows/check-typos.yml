@@ -1,0 +1,33 @@
+# Thin caller of Morrison-Lab/gha's reusable typo check (crate-ci/typos).
+# It is diff-scoped, so it flags only what a PR adds, and gives every PR at
+# least one CI check run.
+# No `push` trigger: with no PR base to diff against, the reusable workflow
+# skips, so a push run would report success having checked nothing.
+name: Check typos
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Number of the pull request whose branch this run checks"
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: Morrison-Lab/gha/.github/workflows/check-typos.yml@v3
+    with:
+      runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+      globs: '*.md *.qmd *.R *.yml'
+      # `**`, not `*`: gha's matcher stops a single `*` at a `/`.
+      paths-ignore: '_extensions/**,_freeze/**,_book/**'
+      # A manual run with no PR scans the whole tree; a run with pr_number
+      # diffs against origin/main.
+      base-ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.pr_number && 'origin/main' || 'all') || '' }}
