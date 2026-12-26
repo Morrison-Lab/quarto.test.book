@@ -1,0 +1,51 @@
+# Automatic Claude Code review of pull requests -- thin caller.
+#
+# The reusable workflow in Morrison-Lab/gha runs the `code-review` plugin,
+# posts inline findings, ends every review with an explicit `### Verdict`
+# line, and skips drafts, Dependabot bumps and fork PRs.
+# See https://github.com/Morrison-Lab/gha for inputs and versioning.
+#
+# Secrets are passed explicitly rather than via `secrets: inherit`, matching
+# the other Morrison-Lab callers (for example Morrison-Lab/cie).
+
+name: Claude Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  # Allow a fresh review to be dispatched explicitly, since GITHUB_TOKEN
+  # pushes don't fire `synchronize`.
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number to review'
+        required: true
+        type: string
+
+# No top-level `concurrency:` block: the reusable workflow's own job already
+# declares a per-PR group, and a caller-level block with the same group name
+# deadlocks the run (gha#437).
+
+jobs:
+  review:
+    permissions:
+      contents: read
+      pull-requests: write  # post review + inline comments
+      issues: write
+      id-token: write        # required by claude-code-action for the App-token exchange
+      actions: read          # lets the reviewer read CI status
+      checks: read           # required by gha v3's reviewer job (gha#833)
+    uses: Morrison-Lab/gha/.github/workflows/claude-code-review.yml@v3
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}   # Max-plan OAuth; empty when using API key
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}               # direct API key; empty when using OAuth
+    with:
+      pr-number: ${{ inputs.pr_number }}
+      # A remote Claude session pushing to a PR fires `synchronize` with
+      # `claude` as the actor, and a dispatched review's actor is
+      # `github-actions[bot]`; without both the action rejects the run.
+      allowed-bots: 'github-actions[bot],claude'
+      prompt-addendum: |
+        This is a small Quarto test book. Also check that `.qmd` and
+        `_quarto*.yml` syntax is valid, fenced blocks are balanced, and
+        cross-refs (`@fig-`, `@tbl-`, `@sec-`) resolve to defined labels.
